@@ -10660,6 +10660,7 @@ void CompilerMSL::emit_barrier(uint32_t id_exe_scope, uint32_t id_mem_scope, uin
 		// In this case, we assume a "subgroup" size of 1. The barrier, then, is a noop.
 		return;
 
+	bool is_threadgroup_barrier = false;
 	string bar_stmt;
 
 	if (!id_exe_scope && msl_options.supports_msl_version(3, 2))
@@ -10669,10 +10670,13 @@ void CompilerMSL::emit_barrier(uint32_t id_exe_scope, uint32_t id_mem_scope, uin
 	}
 	else
 	{
-		if ((msl_options.is_ios() && msl_options.supports_msl_version(1, 2)) || msl_options.supports_msl_version(2))
-			bar_stmt = exe_scope < ScopeSubgroup ? "threadgroup_barrier" : "simdgroup_barrier";
-		else
+		if ((msl_options.is_ios() && msl_options.supports_msl_version(1, 2)) || msl_options.supports_msl_version(2)) {
+			is_threadgroup_barrier = exe_scope < ScopeSubgroup;
+			bar_stmt = is_threadgroup_barrier ? "threadgroup_barrier" : "simdgroup_barrier";
+		} else {
+			is_threadgroup_barrier = true;
 			bar_stmt = "threadgroup_barrier";
+		}
 	}
 
 	bar_stmt += "(";
@@ -10696,6 +10700,10 @@ void CompilerMSL::emit_barrier(uint32_t id_exe_scope, uint32_t id_mem_scope, uin
 			if (!mem_flags.empty())
 				mem_flags += " | ";
 			mem_flags += "mem_flags::mem_threadgroup";
+
+			if (is_threadgroup_barrier) {
+				mem_flags += " | mem_flags::mem_device";
+			}
 		}
 		if (mem_sem & MemorySemanticsImageMemoryMask)
 		{
@@ -10716,9 +10724,13 @@ void CompilerMSL::emit_barrier(uint32_t id_exe_scope, uint32_t id_mem_scope, uin
 			bar_stmt += "mem_flags::mem_device_and_threadgroup";
 		else if (mem_sem & (MemorySemanticsUniformMemoryMask | MemorySemanticsCrossWorkgroupMemoryMask))
 			bar_stmt += "mem_flags::mem_device";
-		else if (mem_sem & (MemorySemanticsSubgroupMemoryMask | MemorySemanticsWorkgroupMemoryMask))
+		else if (mem_sem & (MemorySemanticsSubgroupMemoryMask | MemorySemanticsWorkgroupMemoryMask)) {
 			bar_stmt += "mem_flags::mem_threadgroup";
-		else if (mem_sem & MemorySemanticsImageMemoryMask)
+
+			if (is_threadgroup_barrier) {
+				bar_stmt += " | mem_flags::mem_device";
+			}
+		} else if (mem_sem & MemorySemanticsImageMemoryMask)
 			bar_stmt += "mem_flags::mem_texture";
 		else
 			bar_stmt += "mem_flags::mem_none";
